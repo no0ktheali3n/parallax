@@ -1,0 +1,19 @@
+{
+  "topics": [
+    {"slug": "llm-agents", "name": "LLM Agents", "category": "ai_ml"},
+    {"slug": "rag-systems", "name": "RAG Systems", "category": "ai_ml"},
+    {"slug": "mlops", "name": "MLOps", "category": "ai_ml"},
+    {"slug": "ai-safety", "name": "AI Safety", "category": "ai_ml"},
+    {"slug": "open-source-ai", "name": "Open Source AI", "category": "ai_ml"},
+    {"slug": "kubernetes", "name": "Kubernetes", "category": "infrastructure"},
+    {"slug": "rust", "name": "Rust", "category": "developer_tools"},
+    {"slug": "typescript", "name": "TypeScript", "category": "developer_tools"},
+    {"slug": "python", "name": "Python", "category": "developer_tools"},
+    {"slug": "webassembly", "name": "WebAssembly", "category": "infrastructure"},
+    {"slug": "devops", "name": "DevOps", "category": "developer_tools"},
+    {"slug": "data-engineering", "name": "Data Engineering", "category": "enterprise"},
+    {"slug": "startup", "name": "Startup", "category": "frontier"},
+    {"slug": "privacy", "name": "Privacy", "category": "consumer"},
+    {"slug": "robotics", "name": "Robotics", "category": "frontier"}
+  ]
+}
