@@ -1,0 +1,46 @@
+from contextlib import asynccontextmanager
+
+import structlog
+from fastapi import FastAPI
+
+from parallax.config import settings
+from parallax.db import Base, engine
+from parallax.utils.logging import configure_logging
+
+log = structlog.get_logger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    configure_logging(settings.log_level)
+    log.info("parallax_startup", database_url=settings.database_url)
+
+    # Ensure tables exist (idempotent; Alembic handles schema changes in prod)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    # Import all models to register them on metadata
+    import parallax.models  # noqa: F401
+
+    yield
+
+    log.info("parallax_shutdown")
+    await engine.dispose()
+
+
+app = FastAPI(
+    title="Parallax Market Intelligence",
+    version="0.1.0",
+    description="Market opportunity identification platform",
+    lifespan=lifespan,
+)
+
+# ── Routers ────────────────────────────────────────────────────────────────────
+from parallax.api.dashboard import router as dashboard_router  # noqa: E402
+
+app.include_router(dashboard_router, prefix="/api/v1")
+
+
+@app.get("/health")
+async def health() -> dict:
+    return {"status": "ok"}
