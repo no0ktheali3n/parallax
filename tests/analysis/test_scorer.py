@@ -1,6 +1,6 @@
 import pytest
 
-from parallax.analysis.scorer import compute_composite, compute_confidence
+from parallax.analysis.scorer import compute_composite, compute_confidence, build_component_scores
 
 DEFAULT_WEIGHTS = {
     "trend_velocity": 0.25,
@@ -126,3 +126,62 @@ def test_confidence_skips_sources_with_single_value():
 
 def test_confidence_empty_signals():
     assert compute_confidence({}) == 0.0
+
+
+# ── build_component_scores ────────────────────────────────────────────────────
+
+_EXPECTED_KEYS = {
+    "trend_velocity",
+    "acceleration",
+    "volume_significance",
+    "anomaly_score",
+    "sentiment_score",
+    "competition_inverse",
+}
+
+
+def test_build_component_scores_returns_all_keys():
+    signals = list(range(1, 31))
+    components = build_component_scores(signals)
+    assert set(components.keys()) == _EXPECTED_KEYS
+
+
+def test_build_component_scores_all_in_range():
+    signals = list(range(1, 31))
+    for key, val in build_component_scores(signals).items():
+        assert 0.0 <= val <= 100.0, f"{key}={val} out of range"
+
+
+def test_build_component_scores_empty_history():
+    components = build_component_scores([])
+    assert set(components.keys()) == _EXPECTED_KEYS
+    for val in components.values():
+        assert 0.0 <= val <= 100.0
+
+
+def test_build_component_scores_with_texts():
+    signals = list(range(1, 31))
+    texts = ["Amazing results!", "Great performance."]
+    components = build_component_scores(signals, texts=texts)
+    assert components["sentiment_score"] > 50.0
+
+
+def test_build_component_scores_competition_inverse_passthrough():
+    signals = list(range(1, 31))
+    components = build_component_scores(signals, competition_inverse=75.0)
+    assert components["competition_inverse"] == 75.0
+
+
+def test_build_component_scores_integrates_into_composite():
+    signals = list(range(1, 31))
+    components = build_component_scores(signals)
+    weights = {
+        "trend_velocity": 0.25,
+        "acceleration": 0.20,
+        "volume_significance": 0.15,
+        "anomaly_score": 0.15,
+        "sentiment_score": 0.15,
+        "competition_inverse": 0.10,
+    }
+    score = compute_composite(components, weights)
+    assert 0.0 <= score <= 100.0

@@ -1,9 +1,12 @@
 """
 Composite opportunity scoring.
 
-compute_composite: weighted sum of component scores → 0-100
-compute_confidence: cross-source signal concordance → 0-1
+compute_composite:        weighted sum of component scores → 0-100
+compute_confidence:       cross-source signal concordance → 0-1
+build_component_scores:   derive all six components from raw signal history
 """
+from __future__ import annotations
+
 from collections import Counter
 
 
@@ -52,3 +55,47 @@ def compute_confidence(
     counts = Counter(directions)
     majority = counts.most_common(1)[0][1]
     return majority / len(directions)
+
+
+def build_component_scores(
+    signal_history: list[float],
+    texts: list[str] | None = None,
+    competition_inverse: float = 50.0,
+    volume_signals: list[float] | None = None,
+) -> dict[str, float]:
+    """
+    Derive all six component scores from raw signal history.
+
+    Args:
+        signal_history:       Time-ordered list of aggregated signal values.
+        texts:                Text snippets for VADER sentiment analysis.
+        competition_inverse:  Pre-computed competition score (0-100, higher = less crowded).
+        volume_signals:       Values used for volume_significance (defaults to signal_history).
+
+    Returns a dict with keys matching the default scoring weight keys.
+    """
+    from parallax.analysis.trend import compute_trend_velocity, compute_acceleration
+    from parallax.analysis.anomaly import compute_anomaly_score
+    from parallax.analysis.sentiment import compute_sentiment_score
+    from parallax.analysis.normalizer import log_then_percentile
+
+    trend_velocity = compute_trend_velocity(signal_history)
+    acceleration = compute_acceleration(signal_history)
+    anomaly_score = compute_anomaly_score(signal_history)
+    sentiment_score = compute_sentiment_score(texts or [])
+
+    vol_series = volume_signals if volume_signals is not None else signal_history
+    if vol_series:
+        percentiles = log_then_percentile(vol_series)
+        volume_significance = percentiles[-1] if percentiles else 50.0
+    else:
+        volume_significance = 50.0
+
+    return {
+        "trend_velocity": trend_velocity,
+        "acceleration": acceleration,
+        "volume_significance": volume_significance,
+        "anomaly_score": anomaly_score,
+        "sentiment_score": sentiment_score,
+        "competition_inverse": competition_inverse,
+    }
