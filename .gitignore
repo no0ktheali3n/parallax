@@ -41,3 +41,6 @@ htmlcov/
 
 # APScheduler job store (runtime state, not source)
 apscheduler.db
+
+# Internal plans / specs (not for public repo)
+plans/
