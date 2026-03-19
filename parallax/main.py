@@ -37,8 +37,16 @@ app = FastAPI(
 
 # ── Routers ────────────────────────────────────────────────────────────────────
 from parallax.api.dashboard import router as dashboard_router  # noqa: E402
+from parallax.api.topics import router as topics_router  # noqa: E402
+from parallax.api.scores import router as scores_router  # noqa: E402
+from parallax.api.trends import router as trends_router  # noqa: E402
+from parallax.api.sources import router as sources_router  # noqa: E402
 
 app.include_router(dashboard_router, prefix="/api/v1")
+app.include_router(topics_router, prefix="/api/v1")
+app.include_router(scores_router, prefix="/api/v1")
+app.include_router(trends_router, prefix="/api/v1")
+app.include_router(sources_router, prefix="/api/v1")
 
 
 @app.get("/health")
