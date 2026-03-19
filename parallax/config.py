@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     reddit_client_id: str = ""
     reddit_client_secret: str = ""
     newsapi_key: str = ""
+    producthunt_token: str = ""
+    producthunt_api_key: str = ""
+    producthunt_api_secret: str = ""
 
     # Scoring weights
     weight_trend_velocity: float = 0.25
