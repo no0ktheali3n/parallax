@@ -3,6 +3,7 @@ APScheduler 4.x integration for periodic collection and scoring.
 
 Collector jobs are registered at startup; the scoring pipeline runs every 4 h.
 """
+from collections import defaultdict
 from datetime import datetime, timezone
 
 import structlog
@@ -24,13 +25,13 @@ def create_scheduler(db_url: str | None = None):
     return AsyncScheduler()
 
 
-def register_collection_jobs(scheduler) -> None:
+async def register_collection_jobs(scheduler) -> None:
     """Register all collector jobs and the scoring pipeline job."""
     from apscheduler.triggers.interval import IntervalTrigger
 
     collectors = get_all_collectors()
     for source_name, collector_cls in collectors.items():
-        scheduler.add_schedule(
+        await scheduler.add_schedule(
             run_collector,
             IntervalTrigger(minutes=collector_cls.DEFAULT_SCHEDULE_MINUTES),
             id=f"collect_{source_name}",
@@ -43,7 +44,7 @@ def register_collection_jobs(scheduler) -> None:
             interval_minutes=collector_cls.DEFAULT_SCHEDULE_MINUTES,
         )
 
-    scheduler.add_schedule(
+    await scheduler.add_schedule(
         run_scoring_pipeline,
         IntervalTrigger(minutes=240),
         id="scoring_pipeline",
@@ -109,10 +110,28 @@ async def run_collector(source_name: str) -> None:
             collected = await collector.collect(topics)
             guard.record_success()
 
-            # 5. Store signals
+            # 5. Store signals — resolve topic_id from slug
+            slug_to_id: dict[str, int] = {}
             for cs in collected:
+                if cs.topic_slug not in slug_to_id:
+                    row = await db.execute(
+                        select(Topic.id).where(Topic.slug == cs.topic_slug)
+                    )
+                    tid = row.scalar_one_or_none()
+                    if tid is None:
+                        continue
+                    slug_to_id[cs.topic_slug] = tid
+
+                tid = slug_to_id.get(cs.topic_slug)
+                if tid is None:
+                    continue
+
+                import math
+                if not math.isfinite(cs.value):
+                    continue
+
                 sig = Signal(
-                    topic_id=None,  # orchestrator resolves topic_id by slug (Phase 2)
+                    topic_id=tid,
                     source=cs.source,
                     signal_type=cs.signal_type,
                     value=cs.value,
@@ -157,10 +176,75 @@ async def run_collector(source_name: str) -> None:
 
 async def run_scoring_pipeline() -> None:
     """
-    Recompute composite scores for all active topics.
-    Phase 1 stub — full implementation in Phase 2 when cross-validation is wired up.
+    Recompute composite scores for all active topics using build_component_scores.
+
+    For each topic:
+      1. Load full signal history from DB
+      2. Build component scores (trend, anomaly, sentiment, volume)
+      3. Compute cross-source confidence
+      4. Persist OpportunityScore
+      5. Update topic growth/speed classification
     """
+    from sqlalchemy import select
+
+    from parallax.analysis.classifier import classify_trend
+    from parallax.analysis.cross_validator import compute_confidence
+    from parallax.analysis.scorer import build_component_scores, compute_composite
+    from parallax.models import OpportunityScore, Signal, Topic
+
     log.info("scoring_pipeline_started")
-    # TODO Phase 2: load signals, normalize, compute component scores,
-    #              compute composite, classify trends, persist OpportunityScore
-    log.info("scoring_pipeline_complete")
+    now = datetime.now(timezone.utc)
+    weights = settings.scoring_weights
+    scored = 0
+
+    async with AsyncSessionLocal() as db:
+        topics_q = await db.execute(
+            select(Topic).where(Topic.is_active == True)  # noqa: E712
+        )
+        topics = list(topics_q.scalars().all())
+
+        for topic in topics:
+            history_q = await db.execute(
+                select(Signal.value, Signal.source)
+                .where(Signal.topic_id == topic.id)
+                .order_by(Signal.timestamp.asc())
+            )
+            rows = history_q.all()
+            if not rows:
+                continue
+
+            all_values = [r.value for r in rows]
+            source_history: dict[str, list[float]] = defaultdict(list)
+            for r in rows:
+                source_history[r.source].append(r.value)
+
+            components = build_component_scores(signal_history=all_values)
+            composite = compute_composite(components, weights)
+            confidence = compute_confidence(dict(source_history), min_sources=2)
+            growth_class, speed_class = classify_trend(
+                components["trend_velocity"], components["acceleration"]
+            )
+
+            topic.growth_class = growth_class
+            topic.speed_class = speed_class
+            topic.last_updated = now
+
+            db.add(OpportunityScore(
+                topic_id=topic.id,
+                composite_score=composite,
+                trend_velocity=components["trend_velocity"],
+                acceleration=components["acceleration"],
+                volume_significance=components["volume_significance"],
+                anomaly_score=components["anomaly_score"],
+                sentiment_score=components["sentiment_score"],
+                competition_inverse=components["competition_inverse"],
+                confidence=confidence,
+                source_count=len(source_history),
+                weights_snapshot=weights,
+                scored_at=now,
+            ))
+            scored += 1
+
+        await db.commit()
+
+    log.info("scoring_pipeline_complete", topics_scored=scored)

@@ -1,4 +1,4 @@
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, AsyncExitStack
 
 import structlog
 from fastapi import FastAPI
@@ -22,9 +22,20 @@ async def lifespan(app: FastAPI):
     # Import all models to register them on metadata
     import parallax.models  # noqa: F401
 
-    yield
+    # Start scheduler inside an exit stack so it stays alive for the full lifespan
+    async with AsyncExitStack() as stack:
+        if settings.enable_scheduler:
+            from parallax.scheduler import create_scheduler, register_collection_jobs
+            scheduler = create_scheduler()
+            await stack.enter_async_context(scheduler)
+            await register_collection_jobs(scheduler)
+            await scheduler.start_in_background()
+            log.info("scheduler_started")
 
-    log.info("parallax_shutdown")
+        yield
+
+        log.info("parallax_shutdown")
+
     await engine.dispose()
 
 

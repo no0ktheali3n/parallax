@@ -16,7 +16,13 @@ class CollectorGuard:
         reset_timeout: int = 60,
     ):
         self.source_name = source_name
-        self.limiter = AsyncLimiter(max_rate=rate_limit, time_period=1.0)
+        # AsyncLimiter requires acquire(n) where n <= max_rate.
+        # For sub-1 rates (e.g. 0.5 req/s = 1 req/2s) flip to max_rate=1
+        # with time_period = 1/rate_limit so the bucket always fits 1 token.
+        if rate_limit < 1.0:
+            self.limiter = AsyncLimiter(max_rate=1, time_period=1.0 / rate_limit)
+        else:
+            self.limiter = AsyncLimiter(max_rate=rate_limit, time_period=1.0)
         self.breaker = pybreaker.CircuitBreaker(
             fail_max=fail_max,
             reset_timeout=reset_timeout,
